@@ -551,6 +551,18 @@ model Payment {
   @@map("payments")
 }
 
+/// Request counts for rate limiting: one row per key (for example "login:1.2.3.4") per time
+/// window. Kept in Postgres so no paid service is needed. Old windows are safe to delete.
+model RateLimit {
+  key         String
+  windowStart DateTime
+  count       Int      @default(1)
+
+  @@id([key, windowStart])
+  @@index([windowStart])
+  @@map("rate_limits")
+}
+
 /// Webhook ids already handled, so a provider retry can never apply twice.
 model ProcessedWebhook {
   id        String   @id
