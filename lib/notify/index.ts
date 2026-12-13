@@ -1,5 +1,6 @@
 import { services, siteUrl } from "../env";
 import { formatMoney } from "../domain";
+import { reportErrorInBackground } from "../monitoring";
 import { STATUS_LABEL, type OrderStatus } from "../orders/status";
 
 // Email goes through Resend and SMS through Twilio. With no keys, messages are written to
@@ -17,9 +18,13 @@ export async function sendEmail(to: string, subject: string, text: string): Prom
       headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" },
       body: JSON.stringify({ from: process.env.EMAIL_FROM, to, subject, text }),
     });
-    if (!response.ok) console.error("Email failed", response.status, await response.text());
+    if (!response.ok) {
+      // The reply body can echo the address, so it stays in the log and is not reported.
+      console.error("Email provider reply", await response.text());
+      reportErrorInBackground(new Error(`Email provider refused with ${response.status}`), { message: "Email failed", tags: { area: "notify", channel: "email" } });
+    }
   } catch (error) {
-    console.error("Email failed", error);
+    reportErrorInBackground(error, { message: "Email failed", tags: { area: "notify", channel: "email" } });
   }
 }
 
@@ -38,9 +43,13 @@ export async function sendSms(to: string, body: string): Promise<void> {
       },
       body: new URLSearchParams({ To: to, From: process.env.TWILIO_FROM ?? "", Body: body }),
     });
-    if (!response.ok) console.error("SMS failed", response.status, await response.text());
+    if (!response.ok) {
+      // The reply body can echo the phone number, so it stays in the log and is not reported.
+      console.error("SMS provider reply", await response.text());
+      reportErrorInBackground(new Error(`SMS provider refused with ${response.status}`), { message: "SMS failed", tags: { area: "notify", channel: "sms" } });
+    }
   } catch (error) {
-    console.error("SMS failed", error);
+    reportErrorInBackground(error, { message: "SMS failed", tags: { area: "notify", channel: "sms" } });
   }
 }
 

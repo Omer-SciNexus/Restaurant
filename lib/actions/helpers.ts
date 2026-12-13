@@ -1,5 +1,6 @@
 import { z, ZodError } from "zod";
 import { ApiError } from "../api";
+import { reportErrorInBackground } from "../monitoring";
 
 export type ActionState = {
   ok?: boolean;
@@ -17,6 +18,6 @@ export function actionError(error: unknown): ActionState {
     const { fieldErrors, formErrors } = z.flattenError(error);
     return { error: formErrors[0] ?? "Please check the details you entered.", fields: fieldErrors as Record<string, string[]> };
   }
-  console.error(error);
+  reportErrorInBackground(error, { tags: { area: "server-action" } });
   return { error: "Something went wrong on our side. Please try again." };
 }
