@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z, ZodError } from "zod";
+import { reportErrorInBackground } from "./monitoring";
 import { PricingError } from "./pricing";
 
 export class ApiError extends Error {
@@ -29,7 +30,7 @@ export function errorResponse(error: unknown): NextResponse<ErrorBody> {
       { status: 400 },
     );
   }
-  console.error(error);
+  reportErrorInBackground(error, { tags: { area: "api" } });
   return NextResponse.json({ error: { code: "SERVER_ERROR", message: "Something went wrong on our side." } }, { status: 500 });
 }
 

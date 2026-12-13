@@ -5,6 +5,7 @@ import { now, services } from "../env";
 import type { Prisma } from "../generated/prisma/client";
 import { formatTime, fromMinutes, localTime, type OpeningHours } from "../hours";
 import { refundPayment, startPayment, type CheckoutPayment, type PaymentMethod } from "../payments";
+import { reportErrorInBackground } from "../monitoring";
 import { stripe } from "../payments/stripe";
 import type { ChangeReservationInput, CreateReservationInput, JoinWaitlistInput } from "../validation/booking";
 import { cancellationRule, depositCents, heldCents, isRefundable, planDepositChange, type DepositPolicy } from "./deposits";
@@ -147,7 +148,7 @@ async function finishBooking(reservation: CreatedReservation, method: PaymentMet
     // No way to pay means no reason to keep the seats. If this fails too, the hold still ends by itself.
     await prisma.reservation
       .updateMany({ where: { id: reservationId, status: "PENDING_DEPOSIT" }, data: { status: "CANCELLED", cancelledAt: now() } })
-      .catch((releaseError) => console.error("Could not release hold", reservationId, releaseError));
+      .catch((releaseError) => reportErrorInBackground(releaseError, { message: "Could not release hold", tags: { area: "booking" }, extra: { reservationId } }));
     throw error;
   }
   await notifyDepositDue(reservation, holdEndLabel(reservation.createdAt, reservation.branch.timezone));
@@ -278,7 +279,7 @@ export async function changeReservation(reservationId: string, input: ChangeRese
         where: { id: reservation.id },
         data: { startsAt: reservation.startsAt, partySize: reservation.partySize, depositAmountCents: reservation.depositAmountCents, occasion: reservation.occasion, specialRequests: reservation.specialRequests },
       });
-      console.error(error);
+      reportErrorInBackground(error, { message: "Deposit difference refund failed", tags: { area: "payments" }, extra: { reservationId: reservation.id, refundCents } });
       throw new ApiError(502, "REFUND_FAILED", "We could not refund the difference, so your booking has not changed. Please try again.");
     }
   }
@@ -330,7 +331,7 @@ export async function cancelReservation(reservationId: string): Promise<CancelRe
       refundedCents = await refundPayment(reservation.paymentId!);
     } catch (error) {
       await prisma.reservation.update({ where: { id: reservationId }, data: { status: reservation.status, cancelledAt: null } });
-      console.error(error);
+      reportErrorInBackground(error, { message: "Deposit refund on cancel failed", tags: { area: "payments" }, extra: { reservationId } });
       throw new ApiError(502, "REFUND_FAILED", "We could not refund your deposit, so your booking has not been cancelled. Please try again.");
     }
   }
@@ -379,7 +380,7 @@ export async function voidPayment(payment: { id: string; provider: string; provi
   try {
     await stripe().paymentIntents.cancel(payment.providerRef);
   } catch (error) {
-    console.error("Could not cancel payment", payment.id, error);
+    reportErrorInBackground(error, { message: "Could not cancel payment", tags: { area: "payments" }, extra: { paymentId: payment.id } });
   }
 }
 
@@ -406,7 +407,7 @@ async function tellWaitlist(branchId: string, startsAt: Date): Promise<void> {
   try {
     await offerFreedRoom(branchId, startsAt);
   } catch (error) {
-    console.error("Could not offer freed room", error);
+    reportErrorInBackground(error, { message: "Could not offer freed room", tags: { area: "booking" }, extra: { branchId } });
   }
 }
 
@@ -500,7 +501,7 @@ export async function confirmWaitlistOffer(entryId: string, method: PaymentMetho
   } catch (error) {
     await prisma.waitlistEntry
       .update({ where: { id: entryId }, data: { status: "OFFERED" } })
-      .catch((restoreError) => console.error("Could not restore waitlist offer", entryId, restoreError));
+      .catch((restoreError) => reportErrorInBackground(restoreError, { message: "Could not restore waitlist offer", tags: { area: "booking" }, extra: { entryId } }));
     throw error;
   }
 }

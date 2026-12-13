@@ -1,6 +1,7 @@
 import { ApiError } from "../api";
 import { prisma } from "../db";
 import { isProduction, services } from "../env";
+import { reportErrorInBackground } from "../monitoring";
 import { createPaypalOrder, refundPaypal } from "./paypal";
 import { createStripeIntent, refundStripe } from "./stripe";
 
@@ -96,6 +97,10 @@ async function releaseRefundClaim(paymentId: string, amount: number): Promise<vo
       data: { status: released.refundedAmountCents > 0 ? "PARTIALLY_REFUNDED" : "SUCCEEDED" },
     });
   } catch (error) {
-    console.error("Refund failed and its claim could not be released; fix this payment by hand", paymentId, amount, error);
+    reportErrorInBackground(error, {
+      message: "Refund failed and its claim could not be released; fix this payment by hand",
+      tags: { area: "payments", action: "fix-by-hand" },
+      extra: { paymentId, amount },
+    });
   }
 }
