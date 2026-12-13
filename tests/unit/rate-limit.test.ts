@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({ queryRaw: vi.fn(), report: vi.fn() }));
 vi.mock("@/lib/db", () => ({ prisma: { $queryRaw: mocks.queryRaw } }));
 vi.mock("@/lib/monitoring", () => ({ reportErrorInBackground: mocks.report }));
 
-const { decide, enforceRateLimit, hit, waitText, windowStartFor } = await import("@/lib/rate-limit");
+const { clientIp, decide, enforceRateLimit, hit, LOGIN_PER_EMAIL, LOGIN_PER_IP, rateKey, waitText, windowStartFor } = await import("@/lib/rate-limit");
 
 const MINUTE = 60_000;
 const rule = { limit: 5, windowMs: 15 * MINUTE };
@@ -66,6 +66,44 @@ describe("hit", () => {
     mocks.queryRaw.mockRejectedValue(new Error("connection lost"));
     expect(await hit("login:1.2.3.4", rule)).toEqual({ allowed: true, remaining: 5, retryAfterSec: 0 });
     expect(mocks.report).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("clientIp", () => {
+  it("prefers x-real-ip", () => {
+    expect(clientIp(new Headers({ "x-real-ip": " 9.9.9.9 ", "x-forwarded-for": "1.1.1.1" }))).toBe("9.9.9.9");
+  });
+
+  it("falls back to the first x-forwarded-for address", () => {
+    expect(clientIp(new Headers({ "x-forwarded-for": "1.2.3.4, 10.0.0.1" }))).toBe("1.2.3.4");
+  });
+
+  it("says unknown when there is no address", () => {
+    expect(clientIp(new Headers())).toBe("unknown");
+    expect(clientIp(new Headers({ "x-forwarded-for": " , " }))).toBe("unknown");
+  });
+});
+
+describe("rateKey", () => {
+  it("hashes the value so no email or IP is stored", () => {
+    const key = rateKey("login-email", "ana@example.com");
+    expect(key).toMatch(/^login-email:[0-9a-f]{32}$/);
+    expect(key).not.toContain("ana");
+  });
+
+  it("treats case and spaces as the same person", () => {
+    expect(rateKey("login-email", " Ana@Example.com ")).toBe(rateKey("login-email", "ana@example.com"));
+  });
+
+  it("keeps scopes apart", () => {
+    expect(rateKey("login-ip", "1.2.3.4")).not.toBe(rateKey("login-email", "1.2.3.4"));
+  });
+});
+
+describe("login limits", () => {
+  it("allow more tries per IP than per email", () => {
+    expect(LOGIN_PER_IP.limit).toBeGreaterThan(LOGIN_PER_EMAIL.limit);
+    expect(LOGIN_PER_EMAIL).toEqual({ limit: 10, windowMs: 15 * MINUTE });
   });
 });
 
