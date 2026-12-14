@@ -25,7 +25,8 @@ export default defineConfig({
     url: `http://localhost:${PORT}/api/v1/branches`,
     reuseExistingServer: true,
     timeout: 240_000,
-    // Lunchtime in the seeded branches' timezone, so tests pass at any hour.
-    env: { NF_FAKE_NOW: "2026-11-05T18:30:00Z" },
+    // Lunchtime in the seeded branches' timezone, so tests pass at any hour. Rate limits are
+    // off because the tests sign in as the same few accounts many times from one address.
+    env: { NF_FAKE_NOW: "2026-11-05T18:30:00Z", RATE_LIMIT_OFF: "1" },
   },
 });
