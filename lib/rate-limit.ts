@@ -57,8 +57,17 @@ export function waitText(seconds: number): string {
   return minutes <= 1 ? "a minute" : `${minutes} minutes`;
 }
 
+/**
+ * RATE_LIMIT_OFF=1 turns limits off for the end-to-end tests, which sign in as the same few
+ * accounts from one address many times. It is ignored in production.
+ */
+export function rateLimitsOff(): boolean {
+  return process.env.NODE_ENV !== "production" && process.env.RATE_LIMIT_OFF === "1";
+}
+
 /** Counts one request against `key`. If the count cannot be stored, the request is allowed. */
 export async function hit(key: string, rule: RateRule, at: Date = new Date()): Promise<RateResult> {
+  if (rateLimitsOff()) return { allowed: true, remaining: rule.limit, retryAfterSec: 0 };
   const start = windowStartFor(at, rule.windowMs);
   try {
     const rows = await prisma.$queryRaw<{ count: number }[]>`

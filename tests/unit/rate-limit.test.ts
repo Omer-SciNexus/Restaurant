@@ -1,11 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ queryRaw: vi.fn(), report: vi.fn() }));
 
 vi.mock("@/lib/db", () => ({ prisma: { $queryRaw: mocks.queryRaw } }));
 vi.mock("@/lib/monitoring", () => ({ reportErrorInBackground: mocks.report }));
 
-const { clientIp, decide, enforceRateLimit, hit, LOGIN_PER_EMAIL, LOGIN_PER_IP, rateKey, waitText, windowStartFor } = await import("@/lib/rate-limit");
+const { clientIp, decide, enforceRateLimit, hit, LOGIN_PER_EMAIL, LOGIN_PER_IP, rateKey, rateLimitsOff, waitText, windowStartFor } = await import("@/lib/rate-limit");
 
 const MINUTE = 60_000;
 const rule = { limit: 5, windowMs: 15 * MINUTE };
@@ -43,6 +43,26 @@ describe("waitText", () => {
     expect(waitText(60)).toBe("a minute");
     expect(waitText(61)).toBe("2 minutes");
     expect(waitText(900)).toBe("15 minutes");
+  });
+});
+
+describe("RATE_LIMIT_OFF", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("lets every request through outside production, without touching the database", async () => {
+    vi.stubEnv("NODE_ENV", "test");
+    vi.stubEnv("RATE_LIMIT_OFF", "1");
+    expect(rateLimitsOff()).toBe(true);
+    expect(await hit("login:1.2.3.4", rule)).toEqual({ allowed: true, remaining: 5, retryAfterSec: 0 });
+    expect(mocks.queryRaw).not.toHaveBeenCalled();
+  });
+
+  it("is ignored in production", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("RATE_LIMIT_OFF", "1");
+    expect(rateLimitsOff()).toBe(false);
+    mocks.queryRaw.mockResolvedValue([{ count: 6 }]);
+    expect((await hit("login:1.2.3.4", rule)).allowed).toBe(false);
   });
 });
 
