@@ -3,13 +3,16 @@
 import { createHash, randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { AuthError } from "next-auth";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { homeForRole } from "../access";
+import { ApiError } from "../api";
 import { signIn } from "../auth";
 import { prisma } from "../db";
 import { siteUrl } from "../env";
 import { sendEmail } from "../notify";
+import { clientIp, enforceRateLimit, LOGIN_PER_EMAIL, LOGIN_PER_IP, rateKey } from "../rate-limit";
 
 export type AuthFormState = { error?: string; fields?: Record<string, string[] | undefined>; done?: boolean };
 
@@ -23,8 +26,11 @@ export async function loginAction(_state: AuthFormState, form: FormData): Promis
   const email = String(form.get("email") ?? "").toLowerCase();
   const next = safeNext(form.get("next"));
   try {
+    await enforceRateLimit(rateKey("login-ip", clientIp(await headers())), LOGIN_PER_IP);
+    await enforceRateLimit(rateKey("login-email", email), LOGIN_PER_EMAIL);
     await signIn("credentials", { email, password: String(form.get("password") ?? ""), redirect: false });
   } catch (error) {
+    if (error instanceof ApiError) return { error: error.message };
     if (error instanceof AuthError) return { error: "That email and password do not match." };
     throw error;
   }
